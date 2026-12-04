@@ -33,6 +33,8 @@
   object-fit: contain;
 }
 
+.button:disabled { opacity: 0.6; cursor: not-allowed; }
+
 :global(:root[data-theme]) .footer {
   backdrop-filter: var(--theme-blur, none);
   -webkit-backdrop-filter: var(--theme-blur, none);
