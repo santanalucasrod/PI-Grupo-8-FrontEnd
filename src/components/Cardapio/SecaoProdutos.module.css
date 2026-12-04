@@ -67,15 +67,13 @@
 .imagemContainer {
   width: 100%;
   height: 140px;
-  display: grid;
-  place-items: center;
   flex: 0 0 auto;
 }
 
 .imagemContainer img {
   display: block;
-  max-width: 100%;
-  max-height: 100%;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
 }
 
