@@ -6,30 +6,14 @@ import { useState, useEffect, useRef, useCallback } from "react";
  
  const INTERVALO_ATUALIZACAO_MS = 5000;
 
- // Só exibimos 2 pedidos em preparo por vez na tela principal (cards grandes,
- // pensados pra visualização de longe pelo barista). Os demais continuam em
- // preparo "por baixo dos panos" e vão aparecendo conforme os 2 primeiros são concluídos.
- const MAX_CARDS_ATIVOS = 2;
+ const MAX_PEDIDOS_EM_PREPARO = 4;
+ const PEDIDOS_POR_GRUPO = 2;
  const MAX_FILA_EXIBIDA = 6;
  const STATUS_EXIBIDOS = ["PENDENTE", "EM_PREPARO"];
 
  // Nome do cliente que fez o pedido (campo "nomeCliente" do PedidoResponse).
  function nomePedido(pedido) {
    return pedido.nomeCliente?.trim() || "Cliente sem nome";
- }
-
- function ComplementosItem({ item }) {
-   const complementos = (Array.isArray(item.personalizacoes) ? item.personalizacoes : [])
-     .filter((nome) => typeof nome === 'string' && nome.trim());
-
-   return (
-     <span className={styles.itemPersonalizacoes}>
-       <span className={styles.complementosLabel}>Complementos:</span>
-       {complementos.length > 0 ? complementos.map((nome, indice) => (
-         <span key={`${nome}-${indice}`} className={styles.complemento}>{nome}</span>
-       )) : <span className={styles.semComplementos}>Sem complementos</span>}
-     </span>
-   );
  }
 
  // Padroniza o status vindo do backend ("Pendente", " em_preparo " etc.) e avisa no
@@ -126,8 +110,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
    const [carregando, setCarregando] = useState(true);
    const [erro, setErro] = useState("");
    const [atualizando, setAtualizando] = useState(false);
-   const [popoverAberto, setPopoverAberto] = useState(null); // id do pedido
-   const primeiraCargaFeita = useRef(false);
+   const [grupoPreparo, setGrupoPreparo] = useState(0);
 
    // Controle de concorrência entre o polling e as atualizações otimistas:
    //  - versaoMutacao: incrementa a cada mutação; um GET iniciado antes dela é descartado,
@@ -158,10 +141,6 @@ import { useState, useEffect, useRef, useCallback } from "react";
        // 204 (nenhum pedido ativo) vem sem corpo
        const novosPedidos = normalizarPedidos(Array.isArray(resposta.data) ? resposta.data : []);
        setPedidos(novosPedidos);
-       // se o pedido com o popover aberto saiu da lista, limpa o id órfão
-       setPopoverAberto((aberto) =>
-         novosPedidos.some((p) => p.id === aberto) ? aberto : null
-       );
        setErro("");
      } catch (e) {
        if (axios.isCancel(e)) return;
@@ -170,7 +149,6 @@ import { useState, useEffect, useRef, useCallback } from "react";
        if (controllerAtual.current === controller) {
          controllerAtual.current = null;
          setCarregando(false);
-         primeiraCargaFeita.current = true;
        }
      }
    }, []);
@@ -181,7 +159,6 @@ import { useState, useEffect, useRef, useCallback } from "react";
        const timeout = setTimeout(() => {
          setPedidos(PEDIDOS_MOCK);
          setCarregando(false);
-         primeiraCargaFeita.current = true;
        }, 400);
        return () => clearTimeout(timeout);
      }
@@ -250,7 +227,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
      // calculado a partir do estado do render, e não dentro do updater do setPedidos
      // (o React não garante que o updater rode de forma síncrona)
      const totalEmPreparo = pedidos.filter((p) => p.status === "EM_PREPARO").length;
-     if (totalEmPreparo >= MAX_CARDS_ATIVOS) return;
+     if (totalEmPreparo >= MAX_PEDIDOS_EM_PREPARO) return;
 
      setPedidos((atual) =>
        atual.map((p) => (p.id === pedidoId ? { ...p, status: "EM_PREPARO" } : p))
@@ -271,7 +248,6 @@ import { useState, useEffect, useRef, useCallback } from "react";
      if (mutacoesEmAndamento.current > 0) return;
      if (USAR_DADOS_MOCK) {
        setPedidos((atual) => atual.filter((p) => p.id !== pedidoId));
-       setPopoverAberto((aberto) => (aberto === pedidoId ? null : aberto));
        return;
      }
 
@@ -280,17 +256,14 @@ import { useState, useEffect, useRef, useCallback } from "react";
          status: "PRONTO",
        }, { headers: authHeader() });
        setPedidos((atual) => atual.filter((p) => p.id !== pedidoId));
-       setPopoverAberto((aberto) => (aberto === pedidoId ? null : aberto));
      }, "Não foi possível concluir o pedido.");
    }
 
    async function cancelarPedido(pedido) {
      if (mutacoesEmAndamento.current > 0) return;
-     if (!window.confirm(`Cancelar o pedido de ${nomePedido(pedido)}?`)) return;
 
      const removerDaTela = () => {
        setPedidos((atual) => atual.filter((p) => p.id !== pedido.id));
-       setPopoverAberto((aberto) => (aberto === pedido.id ? null : aberto));
      };
 
      if (USAR_DADOS_MOCK) {
@@ -323,15 +296,19 @@ import { useState, useEffect, useRef, useCallback } from "react";
        setPedidos((atual) => atual.map((pedido) =>
          pedido.id === pedidoId ? pedidoAtualizado : pedido
        ));
-       setPopoverAberto((aberto) => aberto === pedidoId ? null : aberto);
      }, 'Não foi possível devolver o pedido para a fila.');
    }
 
    const todosEmPreparo = pedidos.filter((p) => p.status === "EM_PREPARO");
-   const emPreparo = todosEmPreparo.slice(0, MAX_CARDS_ATIVOS);
-   // Pedidos que já estão "Em preparo" mas não couberam nos cards grandes —
-   // ficam visíveis aqui, de forma resumida, até que uma vaga se abra.
-   const emPreparoOculto = todosEmPreparo.slice(MAX_CARDS_ATIVOS);
+   const pedidosComVaga = todosEmPreparo.slice(0, MAX_PEDIDOS_EM_PREPARO);
+   const totalGrupos = Math.ceil(pedidosComVaga.length / PEDIDOS_POR_GRUPO);
+   const grupoVisivel = Math.min(grupoPreparo, Math.max(0, totalGrupos - 1));
+   if (grupoPreparo !== grupoVisivel) setGrupoPreparo(grupoVisivel);
+
+   const inicioGrupo = grupoVisivel * PEDIDOS_POR_GRUPO;
+   const emPreparo = pedidosComVaga.slice(inicioGrupo, inicioGrupo + PEDIDOS_POR_GRUPO);
+   // Pedidos já em preparo acima do limite aparecem resumidos na fila.
+   const emPreparoOculto = todosEmPreparo.slice(MAX_PEDIDOS_EM_PREPARO);
    const pendentes = pedidos.filter((p) => p.status === "PENDENTE");
    const filaCompleta = [...emPreparoOculto, ...pendentes];
    const fila = filaCompleta.slice(0, MAX_FILA_EXIBIDA);
@@ -348,7 +325,31 @@ import { useState, useEffect, useRef, useCallback } from "react";
            <p className={styles.vazio}>Carregando pedidos...</p>
          ) : (
            <>
-             <section className={styles.linhaAtivos}>
+             <div className={styles.tituloSecao}>
+               <h3 className={styles.subtitulo} id="titulo-preparo">Em preparo</h3>
+               <span>{pedidosComVaga.length} de {MAX_PEDIDOS_EM_PREPARO} vagas em uso</span>
+             </div>
+             {totalGrupos > 1 && (
+               <div className={styles.gruposPreparo} role="group" aria-label="Grupos em preparo">
+                 {Array.from({ length: totalGrupos }, (_, grupo) => {
+                   const primeiro = grupo * PEDIDOS_POR_GRUPO + 1;
+                   const ultimo = Math.min(primeiro + PEDIDOS_POR_GRUPO - 1, pedidosComVaga.length);
+                   return (
+                     <button
+                       key={grupo}
+                       type="button"
+                       className={styles.grupoPreparo}
+                       aria-pressed={grupoVisivel === grupo}
+                       aria-controls="pedidos-em-preparo"
+                       onClick={() => setGrupoPreparo(grupo)}
+                     >
+                       {ultimo === primeiro ? 'Pedido ' + primeiro : 'Pedidos ' + primeiro + ' a ' + ultimo}
+                     </button>
+                   );
+                 })}
+               </div>
+             )}
+             <section className={styles.linhaAtivos} id="pedidos-em-preparo" aria-labelledby="titulo-preparo">
                {emPreparo.length === 0 && (
                  <p className={styles.vazio}>Nenhum pedido em preparo no momento.</p>
                )}
@@ -356,11 +357,6 @@ import { useState, useEffect, useRef, useCallback } from "react";
                  <CardPedidoAtivo
                    key={pedido.id}
                    pedido={pedido}
-                   popoverAberto={popoverAberto === pedido.id}
-                   onAbrirPopover={() =>
-                     setPopoverAberto(popoverAberto === pedido.id ? null : pedido.id)
-                   }
-                   onFecharPopover={() => setPopoverAberto(null)}
                    onAlternarItem={alternarItemPronto}
                    onConcluir={() => concluirPedido(pedido.id)}
                    onCancelar={() => cancelarPedido(pedido)}
@@ -370,8 +366,10 @@ import { useState, useEffect, useRef, useCallback } from "react";
                ))}
              </section>
  
-             <h3 className={styles.subtitulo}>Próximos na fila</h3>
-             <section className={styles.linhaFila}>
+             <div className={styles.tituloSecao}>
+               <h3 className={styles.subtitulo} id="titulo-fila">Próximos na fila</h3>
+             </div>
+             <section className={styles.linhaFila} aria-labelledby="titulo-fila">
                {fila.length === 0 && (
                  <p className={styles.vazio}>Nenhum pedido aguardando na fila.</p>
                )}
@@ -382,7 +380,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
                    // pedidos "Em preparo" escondidos já estão ativos: não têm ação de
                    // iniciar, só aguardam vaga nos cards grandes.
                    jaEmPreparo={pedido.status === "EM_PREPARO"}
-                   bloqueado={atualizando || pedido.status === "EM_PREPARO" || todosEmPreparo.length >= MAX_CARDS_ATIVOS}
+                   bloqueado={atualizando || todosEmPreparo.length >= MAX_PEDIDOS_EM_PREPARO}
                    onIniciar={() => iniciarPreparo(pedido.id)}
                    onCancelar={() => cancelarPedido(pedido)}
                    onDevolver={() => devolverParaFila(pedido.id)}
@@ -400,171 +398,170 @@ import { useState, useEffect, useRef, useCallback } from "react";
    );
  }
  
- function CardPedidoAtivo({
-   pedido,
-   popoverAberto,
-   onAbrirPopover,
-   onFecharPopover,
-   onAlternarItem,
-   onConcluir,
-   onCancelar,
-   onDevolver,
-   atualizando,
- }) {
-   const total = pedido.itens.length;
-   const feitos = pedido.itens.filter((i) => i.pronto).length;
-   const progresso = total === 0 ? 0 : Math.round((feitos / total) * 100);
-   const temObservacaoGeral = Boolean(pedido.descricao);
-   const tudoPronto = total > 0 && feitos === total;
- 
-   return (
-     <article className={styles.card} aria-label={`Pedido ${pedido.id} de ${nomePedido(pedido)}`}>
-       <div className={styles.cardHeader}>
-         <button
-           type="button"
-           className={`${styles.checkGrande} ${tudoPronto ? styles.checkGrandeAtivo : ""}`}
-           title={tudoPronto ? "Concluir pedido" : "Finalize todos os itens para concluir"}
-           disabled={atualizando || !tudoPronto}
-           aria-label="Concluir pedido"
-           onClick={onConcluir}
-         >
-           {tudoPronto && "✓"}
-         </button>
-         <div className={styles.identificacao}>
-           <span className={styles.pedidoNumero}>Pedido #{pedido.id} · Em preparo</span>
-           <span className={styles.nomeCliente}>{nomePedido(pedido)}</span>
-         </div>
+ function detalhesItem(item) {
+   const personalizacoes = Array.isArray(item.personalizacoes)
+     ? item.personalizacoes.filter((nome) => typeof nome === 'string' && nome.trim())
+     : [];
+   return [
+     item.tamanho,
+     item.volumeMl > 0 ? item.volumeMl + ' ml' : null,
+     ...personalizacoes,
+   ].filter(Boolean).join(' · ');
+ }
 
-         <button
-           type="button"
-           className={styles.botaoCancelar}
-           onClick={onCancelar}
-           disabled={atualizando}
-           title="Cancelar pedido"
-         >
-           Cancelar
-         </button>
- 
-         {temObservacaoGeral && (
-           <button
-             type="button"
-             className={styles.iconeObs}
-             onClick={onAbrirPopover}
-             aria-label="Ver observações gerais do pedido"
-             title="Ver observações gerais do pedido"
-           >
-             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" xmlns="http://www.w3.org/2000/svg">
-               <path
-                 d="M6 2h9l5 5v15H6V2z"
-                 stroke="currentColor"
-                 strokeWidth="2"
-                 strokeLinejoin="round"
-               />
-               <path d="M14 2v6h6" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
-               <path d="M9 13h6M9 17h6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-             </svg>
-           </button>
-         )}
- 
-         {popoverAberto && (
-           <div className={styles.popover}>
-             <div className={styles.popoverHeader}>
-               <strong>Observações gerais:</strong>
-               <button className={styles.popoverFechar} onClick={onFecharPopover}>
-                 ×
-               </button>
-             </div>
-             <p>{pedido.descricao || "Sem observações"}</p>
-           </div>
-         )}
-       </div>
- 
-       <div className={styles.barraProgresso} style={{ width: `${progresso}%` }} />
- 
-       <ul className={styles.listaItens}>
-         {pedido.itens.map((item, idx) => (
-           <li key={item.id} className={styles.itemLinha}>
-             {idx !== 0 && <span className={styles.linhaConectora} />}
-             <button
-               type="button"
-               className={`${styles.checkbox} ${item.pronto ? styles.checkboxMarcado : ""}`}
-               onClick={() => onAlternarItem(item.id, item.pronto)}
-               disabled={atualizando}
-               aria-pressed={Boolean(item.pronto)}
-               aria-label={item.pronto ? "Desmarcar item" : "Marcar item como pronto"}
-             >
-               {item.pronto && "✓"}
-             </button>
-             <span className={styles.itemTextos}>
-               <span className={item.pronto ? styles.itemFeito : styles.itemNome}>
-                 <span className={styles.itemQuantidade}>{item.quantidade}×</span> {item.nomeProduto}
-               </span>
-               {(item.tamanho || item.volumeMl > 0) && (
-                 <span className={styles.itemVolume}>{[item.tamanho, item.volumeMl > 0 ? `${item.volumeMl} ml` : null].filter(Boolean).join(' · ')}</span>
-               )}
-               <ComplementosItem item={item} />
-               {item.observacao && (
-                 <span className={styles.itemObservacao}>⚠ {item.observacao}</span>
-               )}
-             </span>
-           </li>
-         ))}
-       </ul>
-       <button type="button" className={styles.botaoDevolver} onClick={onDevolver} disabled={atualizando}>
-         Voltar para a fila
-       </button>
-     </article>
+ function VoltarAFila({ onDevolver, disabled }) {
+   return (
+     <button type="button" className={styles.acaoAuxiliar} onClick={onDevolver} disabled={disabled}>
+       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+         <path d="M9 14 4 9l5-5M4 9h10a5 5 0 0 1 0 10h-3" />
+       </svg>
+       Voltar à fila
+     </button>
    );
  }
- 
- function CardPedidoFila({ pedido, bloqueado, jaEmPreparo, onIniciar, onCancelar, onDevolver, atualizando }) {
+
+ function CancelarPedido({ pedido, onCancelar, disabled }) {
+   const dialogo = useRef(null);
+   const manterPedido = useRef(null);
+   const nome = nomePedido(pedido);
+   const tituloId = 'confirmar-cancelamento-' + pedido.id;
+   const descricaoId = tituloId + '-descricao';
+
+   function abrirConfirmacao() {
+     dialogo.current.showModal();
+     manterPedido.current.focus();
+   }
+
+   function fecharConfirmacao() {
+     dialogo.current.close();
+   }
+
+   function confirmarCancelamento() {
+     fecharConfirmacao();
+     onCancelar();
+   }
+
    return (
-     <article className={styles.cardFila} aria-label={`Pedido ${pedido.id} de ${nomePedido(pedido)}`}>
+     <>
        <button
          type="button"
-         className={`${styles.iniciarFila} ${bloqueado ? styles.cardFilaBloqueado : ""}`}
-         onClick={jaEmPreparo ? undefined : onIniciar}
-         disabled={bloqueado}
-         title={
-           jaEmPreparo
-             ? "Pedido já em preparo, aguardando vaga nos cards ativos"
-             : bloqueado
-             ? "Conclua um pedido em preparo para liberar espaço"
-             : "Iniciar preparo deste pedido"
-         }
+         className={styles.cancelarIcone}
+         title="Cancelar pedido"
+         aria-label={'Cancelar pedido #' + pedido.id + ' de ' + nome}
+         aria-haspopup="dialog"
+         onClick={abrirConfirmacao}
+         disabled={disabled}
        >
-         <span className={styles.pedidoNumero}>Pedido #{pedido.id}</span>
-         <div className={styles.cardFilaHeader}>{nomePedido(pedido)}</div>
-         <ul className={styles.listaFila}>
-           {pedido.itens.map((item) => (
-             <li key={item.id}>
-               <span className={styles.itemQuantidade}>{item.quantidade}×</span> {item.nomeProduto}
-               {(item.tamanho || item.volumeMl > 0) && (
-                 <span className={styles.itemVolumeFila}> · {[item.tamanho, item.volumeMl > 0 ? `${item.volumeMl} ml` : null].filter(Boolean).join(' · ')}</span>
-               )}
-               <ComplementosItem item={item} />
-               {item.observacao && (
-                 <span className={styles.itemObservacaoFila}> · {item.observacao}</span>
-               )}
-             </li>
-           ))}
-         </ul>
-         {bloqueado && (
-           <div className={styles.cardFilaAvisoBloqueio}>
-             {jaEmPreparo ? "☕ Em preparo · aguardando vaga" : "🔒 Aguardando vaga"}
-           </div>
-         )}
+         <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+           <circle cx="12" cy="12" r="9" />
+           <path d="m9 9 6 6m0-6-6 6" />
+         </svg>
+         Cancelar
        </button>
-       <button type="button" className={styles.botaoCancelarFila} onClick={onCancelar} disabled={atualizando}>
-         Cancelar pedido
-       </button>
-       {jaEmPreparo && (
-         <button type="button" className={styles.botaoDevolver} onClick={onDevolver} disabled={atualizando}>
-           Voltar para a fila
-         </button>
+       <dialog ref={dialogo} className={styles.dialogoCancelar} aria-labelledby={tituloId} aria-describedby={descricaoId}>
+         <h3 id={tituloId}>Cancelar pedido #{pedido.id}?</h3>
+         <p id={descricaoId}>O pedido de <strong>{nome}</strong> sairá da lista de pedidos ativos.</p>
+         <div className={styles.acoesDialogo}>
+           <button type="button" className={styles.acaoManter} ref={manterPedido} onClick={fecharConfirmacao}>Manter pedido</button>
+           <button type="button" className={styles.acaoCancelar} onClick={confirmarCancelamento} disabled={disabled}>Confirmar cancelamento</button>
+         </div>
+       </dialog>
+     </>
+   );
+ }
+
+ function CardPedidoAtivo({ pedido, onAlternarItem, onConcluir, onCancelar, onDevolver, atualizando }) {
+   const total = pedido.itens.length;
+   const feitos = pedido.itens.filter((item) => item.pronto).length;
+   const tudoPronto = total > 0 && feitos === total;
+
+   return (
+     <article className={styles.card} aria-label={'Pedido ' + pedido.id + ' de ' + nomePedido(pedido)}>
+       <div className={styles.cardHeader}>
+         <div className={styles.identificacao}>
+           <span className={styles.pedidoNumero}>Pedido #{pedido.id}</span>
+           <h4 className={styles.nomeCliente}>{nomePedido(pedido)}</h4>
+         </div>
+         <span className={styles.resumoPreparo}>{feitos}/{total} prontos</span>
+       </div>
+
+       {pedido.descricao?.trim() && (
+         <p className={styles.observacaoPedido}><strong>Observação:</strong> {pedido.descricao}</p>
        )}
+
+       <ul className={styles.listaItens}>
+         {pedido.itens.map((item) => {
+           const detalhes = detalhesItem(item);
+           const nome = item.nomeProduto;
+           return (
+             <li key={item.id}>
+               <button
+                 type="button"
+                 className={styles.itemAcao}
+                 onClick={() => onAlternarItem(item.id, item.pronto)}
+                 disabled={atualizando}
+                 aria-pressed={Boolean(item.pronto)}
+                 aria-label={item.pronto ? 'Desmarcar ' + nome : 'Marcar ' + nome + ' como pronto'}
+               >
+                 <span className={[styles.checkbox, item.pronto ? styles.checkboxMarcado : ''].join(' ')} aria-hidden="true">
+                   {item.pronto && '✓'}
+                 </span>
+                 <span className={styles.itemTextos}>
+                   <span className={item.pronto ? styles.itemFeito : styles.itemNome}><strong>{item.quantidade}×</strong> {nome}</span>
+                   {detalhes && <span className={styles.itemVolume}>{detalhes}</span>}
+                   {item.observacao && <span className={styles.observacaoItem}>{item.observacao}</span>}
+                 </span>
+               </button>
+             </li>
+           );
+         })}
+       </ul>
+       <footer className={styles.acoesAtivo}>
+         <button type="button" className={styles.acaoConcluir} disabled={atualizando || !tudoPronto} onClick={onConcluir}>
+           Concluir pedido
+         </button>
+         <div className={styles.acoesSecundarias}>
+           <VoltarAFila onDevolver={onDevolver} disabled={atualizando} />
+           <CancelarPedido pedido={pedido} onCancelar={onCancelar} disabled={atualizando} />
+         </div>
+       </footer>
      </article>
    );
  }
- 
+
+ function CardPedidoFila({ pedido, bloqueado, jaEmPreparo, onIniciar, onCancelar, onDevolver, atualizando }) {
+   const nome = nomePedido(pedido);
+   const podeSubir = !bloqueado && !jaEmPreparo;
+   return (
+     <article className={styles.cardFila} aria-label={'Pedido ' + pedido.id + ' de ' + nome}>
+       <span className={styles.pedidoNumero}>Pedido #{pedido.id}</span>
+       <h4 className={styles.cardFilaHeader}>{nome}</h4>
+       <ul className={styles.listaFila}>
+         {pedido.itens.map((item) => {
+           const detalhes = detalhesItem(item);
+           return (
+             <li key={item.id}>
+               <strong>{item.quantidade}×</strong> {item.nomeProduto}
+               {detalhes && <span className={styles.itemVolumeFila}> · {detalhes}</span>}
+               {item.observacao && <span className={styles.observacaoItem}> · {item.observacao}</span>}
+             </li>
+           );
+         })}
+       </ul>
+       {podeSubir && (
+         <button type="button" className={styles.filaAcao} onClick={onIniciar} aria-label={'Colocar pedido ' + pedido.id + ' de ' + nome + ' em preparo'} />
+       )}
+       {(jaEmPreparo || bloqueado) && !atualizando && (
+         <p className={styles.cardFilaAvisoBloqueio}>
+           {jaEmPreparo ? 'Em preparo · aguardando espaço' : 'Aguardando vaga'}
+         </p>
+       )}
+       <footer className={styles.acoesFila}>
+         {jaEmPreparo && <VoltarAFila onDevolver={onDevolver} disabled={atualizando} />}
+         <CancelarPedido pedido={pedido} onCancelar={onCancelar} disabled={atualizando} />
+       </footer>
+     </article>
+   );
+ }
+
  export default Pedidos;
