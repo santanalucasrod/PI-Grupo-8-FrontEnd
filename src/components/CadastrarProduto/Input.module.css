@@ -40,3 +40,8 @@
   font-size: 12px;
   color: var(--theme-danger-text, #B00020);
 }
+
+:global(:root[data-theme='light']) .input {
+  background: var(--theme-surface);
+  border-radius: 7px;
+}

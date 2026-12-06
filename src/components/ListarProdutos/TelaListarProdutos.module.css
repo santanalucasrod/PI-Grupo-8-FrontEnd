@@ -89,3 +89,7 @@
     flex-direction: column;
   }
 }
+
+:global(:root[data-theme='light']) .titulo {
+  color: var(--theme-accent);
+}

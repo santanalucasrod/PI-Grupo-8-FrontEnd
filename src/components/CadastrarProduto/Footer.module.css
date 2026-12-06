@@ -45,3 +45,12 @@
 :global(:root[data-theme='dark']) .icon {
   filter: brightness(0) invert(0.9);
 }
+
+:global(:root[data-theme='light']) .footer {
+  box-shadow: inset 0 2px var(--theme-chrome-edge);
+}
+
+:global(:root[data-theme='light']) .button {
+  border: 1px solid var(--theme-chrome-edge);
+  background-color: var(--theme-control);
+}

@@ -90,3 +90,7 @@
 :global(:root[data-theme='dark']) .botaoFinalizar img {
   filter: brightness(0) invert(0.9);
 }
+
+:global(:root[data-theme='light']) .footer {
+  box-shadow: inset 0 2px var(--theme-chrome-edge);
+}

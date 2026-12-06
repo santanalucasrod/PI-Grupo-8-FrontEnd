@@ -42,3 +42,11 @@
 :global(:root[data-theme='dark']) .imagem {
   filter: brightness(0) invert(0.9);
 }
+
+:global(:root[data-theme='light']) .container {
+  border-radius: 7px;
+}
+
+:global(:root[data-theme='light']) .container:focus-within {
+  outline-color: var(--theme-detail);
+}

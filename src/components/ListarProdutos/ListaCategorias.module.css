@@ -78,3 +78,15 @@
     scroll-behavior: auto;
   }
 }
+
+:global(:root[data-theme='light']) .titulo_categoria {
+  color: var(--theme-accent);
+}
+
+:global(:root[data-theme='light']) .seta {
+  background-color: var(--color-brown);
+}
+
+:global(:root[data-theme='light']) .seta:hover {
+  background-color: var(--theme-chrome);
+}

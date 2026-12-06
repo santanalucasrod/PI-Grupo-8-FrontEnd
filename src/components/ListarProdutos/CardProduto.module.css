@@ -64,3 +64,22 @@
   background-image: var(--theme-glass-sheen, none);
   box-shadow: var(--theme-glass-shadow);
 }
+
+:global(:root[data-theme='light']) .card {
+  box-shadow: inset 0 2px var(--theme-detail), var(--theme-glass-shadow);
+}
+
+:global(:root[data-theme='light']) .card:hover {
+  border-color: var(--theme-detail);
+  background-color: color-mix(in srgb, var(--theme-surface), var(--theme-detail) 8%);
+}
+
+:global(:root[data-theme='light']) .container_img {
+  background: var(--theme-detail-surface);
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+:global(:root[data-theme='light']) .preco {
+  color: var(--theme-accent);
+}

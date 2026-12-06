@@ -46,3 +46,19 @@
     font-size: 13px;
   }
 }
+
+:global(:root[data-theme='light']) .aba {
+  background: var(--theme-control);
+  color: var(--theme-accent);
+  border-radius: 7px;
+}
+
+:global(:root[data-theme='light']) .abaAtiva {
+  background: var(--color-brown);
+  border-color: var(--theme-detail);
+  color: var(--color-white);
+}
+
+:global(:root[data-theme='light']) .aba:focus-visible {
+  outline-color: var(--theme-accent);
+}

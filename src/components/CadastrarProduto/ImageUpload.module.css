@@ -56,3 +56,13 @@
   cursor: pointer;
   height: fit-content;
 }
+
+:global(:root[data-theme='light']) .imageWrapper {
+  box-shadow: 0 0 0 1px var(--theme-border), var(--theme-glass-shadow);
+}
+
+:global(:root[data-theme='light']) .btnNovaFoto {
+  background: var(--theme-control);
+  border: 1px solid var(--theme-border);
+  color: var(--theme-accent);
+}

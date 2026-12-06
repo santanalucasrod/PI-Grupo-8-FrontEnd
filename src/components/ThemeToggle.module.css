@@ -19,3 +19,18 @@
   outline: 3px solid var(--theme-accent, #3b2419);
   outline-offset: 3px;
 }
+
+:global(:root[data-theme='light']) .controle {
+  border-color: var(--theme-chrome-edge);
+  background: var(--theme-chrome-control);
+  color: var(--theme-chrome-control-text);
+  box-shadow: none;
+}
+
+:global(:root[data-theme='light']) .controle:hover {
+  background: var(--theme-chrome-control-hover);
+}
+
+:global(:root[data-theme='light']) .controle:focus-visible {
+  outline-color: var(--theme-chrome-control-text);
+}
