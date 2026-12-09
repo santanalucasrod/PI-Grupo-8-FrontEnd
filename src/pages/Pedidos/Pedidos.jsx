@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
  import { api } from "../../providers/axiosClient";
  import styles from "./Pedidos.module.css";
  
- const INTERVALO_ATUALIZACAO_MS = 5000;
+ const INTERVALO_ATUALIZACAO_MS = 3000;
 
  const MAX_PEDIDOS_EM_PREPARO = 4;
  const PEDIDOS_POR_GRUPO = 2;
