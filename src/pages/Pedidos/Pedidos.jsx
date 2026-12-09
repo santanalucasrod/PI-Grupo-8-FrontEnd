@@ -25,7 +25,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
      if (!STATUS_EXIBIDOS.includes(status)) {
        console.warn(`Pedido #${pedido.id} com status "${pedido.status}" não é exibido nesta tela.`);
      }
-     return { ...pedido, status, itens: pedido.itens ?? [] };
+     return { ...pedido, status, atrasado: pedido.atrasado === true, itens: pedido.itens ?? [] };
    });
  }
 
@@ -313,6 +313,8 @@ import { useState, useEffect, useRef, useCallback } from "react";
    const filaCompleta = [...emPreparoOculto, ...pendentes];
    const fila = filaCompleta.slice(0, MAX_FILA_EXIBIDA);
    const restanteNaFila = filaCompleta.length - fila.length;
+   // pedido atrasado fora das vagas visíveis da fila não pode passar despercebido
+  const atrasadosOcultos = filaCompleta.slice(MAX_FILA_EXIBIDA).filter((p) => p.atrasado).length;
  
    return (
      <main className={styles.main}>
@@ -334,16 +336,17 @@ import { useState, useEffect, useRef, useCallback } from "react";
                  {Array.from({ length: totalGrupos }, (_, grupo) => {
                    const primeiro = grupo * PEDIDOS_POR_GRUPO + 1;
                    const ultimo = Math.min(primeiro + PEDIDOS_POR_GRUPO - 1, pedidosComVaga.length);
+                   const grupoAtrasado = pedidosComVaga.slice(primeiro - 1, ultimo).some((p) => p.atrasado);
                    return (
                      <button
                        key={grupo}
                        type="button"
-                       className={styles.grupoPreparo}
+                       className={styles.grupoPreparo + (grupoAtrasado ? ' ' + styles.grupoPreparoAtrasado : '')}
                        aria-pressed={grupoVisivel === grupo}
                        aria-controls="pedidos-em-preparo"
                        onClick={() => setGrupoPreparo(grupo)}
                      >
-                       {ultimo === primeiro ? 'Pedido ' + primeiro : 'Pedidos ' + primeiro + ' a ' + ultimo}
+                       {(grupoAtrasado ? 'Pedido ' : '') + (ultimo === primeiro ? 'Pedido ' + primeiro : 'Pedidos ' + primeiro + ' a ' + ultimo)}
                      </button>
                    );
                  })}
@@ -388,7 +391,10 @@ import { useState, useEffect, useRef, useCallback } from "react";
                  />
                ))}
                {restanteNaFila > 0 && (
-                 <div className={styles.contadorFila}>+{restanteNaFila} na fila</div>
+                 <div className={styles.contadorFila + (atrasadosOcultos > 0 ? ' ' + styles.contadorFilaAtrasado : '')}>
+                    +{restanteNaFila} na fila
+                    {atrasadosOcultos > 0 && ' · ' + atrasadosOcultos + (atrasadosOcultos > 1 ? ' atrasados' : ' atrasado')}
+                  </div>
                )}
              </section>
            </>
@@ -476,11 +482,12 @@ import { useState, useEffect, useRef, useCallback } from "react";
    const tudoPronto = total > 0 && feitos === total;
 
    return (
-     <article className={styles.card} aria-label={'Pedido ' + pedido.id + ' de ' + nomePedido(pedido)}>
+     <article className={styles.card + (pedido.atrasado ? ' ' + styles.cardAtrasado : '')} aria-label={'Pedido ' + pedido.id + ' de ' + nomePedido(pedido) + (pedido.atrasado ? ' (atrasado)' : '')}>
        <div className={styles.cardHeader}>
          <div className={styles.identificacao}>
            <span className={styles.pedidoNumero}>Pedido #{pedido.id}</span>
            <h4 className={styles.nomeCliente}>{nomePedido(pedido)}</h4>
+           {pedido.atrasado && <span className={styles.seloAtraso}>Atrasado</span>}
          </div>
          <span className={styles.resumoPreparo}>{feitos}/{total} prontos</span>
        </div>
@@ -533,9 +540,10 @@ import { useState, useEffect, useRef, useCallback } from "react";
    const nome = nomePedido(pedido);
    const podeSubir = !bloqueado && !jaEmPreparo;
    return (
-     <article className={styles.cardFila} aria-label={'Pedido ' + pedido.id + ' de ' + nome}>
+     <article className={styles.cardFila + (pedido.atrasado ? ' ' + styles.cardFilaAtrasado : '')} aria-label={'Pedido ' + pedido.id + ' de ' + nome + (pedido.atrasado ? ' (atrasado)' : '')}>
        <span className={styles.pedidoNumero}>Pedido #{pedido.id}</span>
        <h4 className={styles.cardFilaHeader}>{nome}</h4>
+       {pedido.atrasado && <span className={styles.seloAtraso}>Atrasado</span>}
        <ul className={styles.listaFila}>
          {pedido.itens.map((item) => {
            const detalhes = detalhesItem(item);
